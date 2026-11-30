@@ -22,7 +22,7 @@ const apply=source.split('\n').find(line=>line.startsWith('function mlV45Apply')
 const detail=source.split('\n').find(line=>line.startsWith('function detail'));
 ctx.state={match:'match',fixtures:[match],history:[],market:'all'};
 ctx.fixture=m=>({...m,analysis:ctx.mlV45Apply(m,ctx.base)});
-ctx.esc=String;ctx.leagueName=()=>'';ctx.logo=()=>'';ctx.fmt=()=>'';ctx.triple=()=>'';ctx.explainModel=()=>'';ctx.scorerList=()=>'<div>Scorer list</div>';
+ctx.esc=String;ctx.leagueName=()=>'';ctx.logo=()=>'';ctx.fmt=()=>'';ctx.triple=()=>'';ctx.explainModel=()=>'';ctx.countMarketSummary=()=>'';ctx.scorerList=()=>'<div>Scorer list</div>';
 ctx.markets=[['Maç Sonucu',[['1','home']]],['Toplam Gol',[['2.5 Üst','over25']]],['Karşılıklı Gol',[['Var','btts']]]];
 ctx.marketRow=(m,g,n,k,p)=>g+':'+k+':'+p;
 ctx.mlV45.plus.match={kickoff:match.date,p:{home:.5,draw:.3,away:.2}};
