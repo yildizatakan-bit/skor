@@ -1,4 +1,9 @@
 import unittest
+import json, os, tempfile
+from pathlib import Path
+from unittest.mock import patch
+from datetime import datetime, timezone, timedelta
+import statistical_markets as module
 from statistical_markets import parse_boxscore, predict, samples, under_probability
 class CountTests(unittest.TestCase):
     def test_named_fields_missing_not_zero_and_provider_ids(self):
@@ -27,6 +32,25 @@ class CountTests(unittest.TestCase):
         self.assertEqual(predict(match,events,cache)["metrics"]["shots"]["homeSamples"],8)
         cache["h2"]["observedAt"]="2026-01-12T00:00:00Z"
         self.assertNotIn("total_shots_over_215",predict(match,events,cache)["p"])
+    def test_publication_after_parallel_collection(self):
+        now=datetime.now(timezone.utc)
+        target={"id":"target","date":(now+timedelta(hours=2)).isoformat(),"league":"tur.1","home":{"id":"h"},"away":{"id":"a"}}
+        old={"id":"tur.1:1","date":(now-timedelta(days=2)).isoformat(),"league":"tur.1","done":True,"home":{"id":"h"},"away":{"id":"a"}}
+        record={"date":old["date"],"observedAt":now.isoformat(),"teams":{"h":{"shots":10,"onTarget":3,"corners":4},"a":{"shots":8,"onTarget":2,"corners":3}}}
+        cwd=os.getcwd()
+        with tempfile.TemporaryDirectory() as folder:
+            try:
+                os.chdir(folder)
+                Path("data.json").write_text(json.dumps({"events":[target,old]}))
+                original=Path("data.json").read_bytes()
+                with patch.object(module,"fetch",return_value=record):
+                    module.main()
+                self.assertIn(old["id"],json.loads(Path("match_stat_cache.json").read_text())["events"])
+                self.assertTrue(Path("statistical_markets.json").exists())
+                self.assertEqual(Path("data.json").read_bytes(),original)
+            finally:
+                os.chdir(cwd)
+
     def test_count_distribution(self):
         self.assertEqual(under_probability(2.5,0,0),1)
         self.assertGreater(under_probability(10.5,5,5),under_probability(10.5,15,15))
