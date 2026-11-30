@@ -4,6 +4,8 @@ on:
     paths:
       - 'app.js'
       - 'scripts/mlplus.py'
+      - 'scripts/mlplus_probability.py'
+      - 'scripts/test_mlplus_probability.py'
       - 'scripts/publish_mlplus_scorers.py'
       - 'scripts/test_scorer_publication.py'
       - 'scripts/test_mlplus_scorers.py'
@@ -24,6 +26,7 @@ jobs:
         with:
           node-version: '22'
       - run: python -m pip install scikit-learn
+      - run: python scripts/test_mlplus_probability.py
       - run: python scripts/test_mlplus_scorers.py
       - run: python scripts/test_scorer_publication.py
       - run: node --check app.js
