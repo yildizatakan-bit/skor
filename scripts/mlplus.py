@@ -151,9 +151,7 @@ def scorer_predictions(sides):
 
 
 def main():
-    from sklearn.linear_model import LogisticRegression
-    from sklearn.pipeline import make_pipeline
-    from sklearn.preprocessing import StandardScaler
+    from mlplus_probability import ValidatedMLPlus
     global EXTRA_FIELDS
     data, ml = read("data.json"), read("ml_predictions.json")
     ledger = read("player-source/player_signal_history.json")
@@ -167,7 +165,8 @@ def main():
     sides.extend(feed["teams"].values())
     EXTRA_FIELDS = tuple(sorted({key for side in sides for player in side.get("players", [])
                                 for key, value in player.get("extraStats", {}).items()
-                                if type(value) in (int, float) and math.isfinite(value)}))
+                                if type(value) in (int, float) and math.isfinite(value)
+                                and key not in ("timeStarted", "timeEnded")}))
     outcomes = {x["matchId"]: x["outcome"] for x in ledger["settlements"]}
     models = {x["matchId"]: x for x in ledger.get("modelSnapshots",[]) if x["model"] == "ml"}
     rows = {}
@@ -182,12 +181,11 @@ def main():
             p = saved["p"]
         x = features(p, row["home"], row["away"])
         if x and outcomes.get(key) in LABELS:
-            rows.setdefault(key, (x, outcomes[key]))
-    if len(rows) < 60 or len({y for _,y in rows.values()}) != 3:
+            rows.setdefault(key, (x, outcomes[key], cutoff))
+    if len(rows) < 60 or len({row[1] for row in rows.values()}) != 3:
         raise RuntimeError(f"Insufficient MLPlus training rows: {len(rows)}")
-    x, y = zip(*rows.values())
-    model = make_pipeline(StandardScaler(), LogisticRegression(C=.12, max_iter=1200))
-    model.fit(x,y)
+    x, y, kickoffs = zip(*rows.values())
+    model = ValidatedMLPlus(x, y, kickoffs)
     path = Path("mlplus_predictions.json")
     previous = read(path) if path.exists() else {}
     predictions = previous.get("predictions", {})
@@ -199,6 +197,12 @@ def main():
                 "SELECT league,team_id,player_id,minutes,fetched_at FROM players WHERE minutes > 0"):
             if stamp(observed) <= now.timestamp():
                 minutes.setdefault(f"{league}:{team}", {})[str(player)] = played
+    saved_squads = {}
+    for row in player_history:
+        if stamp(row.get("playerFeedGeneratedAt")) <= stamp(row.get("frozenAt")) < stamp(row.get("kickoff")):
+            prev = saved_squads.get(row["matchId"])
+            if not prev or stamp(row["frozenAt"]) > stamp(prev["frozenAt"]):
+                saved_squads[row["matchId"]] = row
     for m in data["events"]:
         cutoff = stamp(m["date"])
         if not now.timestamp() < cutoff <= now.timestamp()+7*86400 or m.get("done") or m.get("live"):
@@ -213,6 +217,11 @@ def main():
             team_key = f'{m["league"]}:{ident}'
             sides.append(squad(feed["teams"].get(team_key,{}), minutes.get(team_key,{}),
                                lineup.get(ident,set()), cutoff))
+        saved = saved_squads.get(m["id"], {})
+        if saved.get("kickoff") == m["date"]:
+            for index, side in enumerate(("home", "away")):
+                if saved[side].get("selection") == "confirmed" and sides[index]["selection"] != "confirmed":
+                    sides[index] = saved[side]
         p = ml["predictions"].get(m["id"],{})
         vector = features(p.get("p",p),*sides)
         captured = datetime.now(timezone.utc)
@@ -225,11 +234,10 @@ def main():
                                "home":sides[0], "away":sides[1]})
         old = predictions.get(m["id"],{})
         selection = [s["selection"] for s in sides]
-        if old.get("kickoff") == m["date"] and old.get("selection", []).count("confirmed") > selection.count("confirmed"):
-            continue
         probabilities = dict(zip(model.classes_, map(float,model.predict_proba([vector])[0])))
         predictions[m["id"]] = {"p": probabilities, "kickoff":m["date"],
                                 "recordedAt":captured.isoformat(), "selection":selection,
+                                "probabilityMethod":model.report["status"],
                                 "scorers":scorer_predictions(sides)}
     save_history(player_history)
     history = {r["id"]:r for r in previous.get("history",[])}
@@ -241,7 +249,7 @@ def main():
         if all(type(v) is int for v in score):
             history.setdefault(m["id"], {"id":m["id"],"p":p["p"],"settled":True,"score":score})
             del predictions[m["id"]]
-    path.write_text(json.dumps({"trainingMatches":len(rows),"extraPlayerFields":list(EXTRA_FIELDS),"inputFeatures":len(x[0]),"generatedAt":now.isoformat(),
+    path.write_text(json.dumps({"trainingMatches":model.report["trainingMatches"],"availableTrainingMatches":len(rows),"extraPlayerFields":list(EXTRA_FIELDS),"inputFeatures":len(x[0]),"validation":model.report,"generatedAt":now.isoformat(),
                                "predictions":predictions,"history":list(history.values())},
                               allow_nan=False,separators=(",",":"))+"\n")
 
