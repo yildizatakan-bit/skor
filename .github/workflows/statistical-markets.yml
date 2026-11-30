@@ -1,0 +1,46 @@
+name: Update shot and corner markets
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/statistical_markets.py'
+      - '.github/workflows/statistical-markets.yml'
+  schedule:
+    - cron: '47 * * * *'
+permissions:
+  contents: write
+concurrency:
+  group: statistical-market-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/test_statistical_markets.py
+      - name: Collect final historical counts and publish prospective markets
+        env:
+          STAT_MARKET_BATCH: '60'
+        run: python scripts/statistical_markets.py
+      - name: Commit only separate statistics and count forecasts
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add match_stat_cache.json statistical_markets.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update verified shot and corner market forecasts"
+            pushed=0
+            for attempt in 1 2 3 4 5; do
+              git pull --rebase origin main
+              if git push origin HEAD:main; then pushed=1; break; fi
+              sleep "$((attempt * 2))"
+            done
+            test "$pushed" = 1
+          fi
