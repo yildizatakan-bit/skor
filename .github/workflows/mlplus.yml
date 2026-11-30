@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/mlplus.py'
       - 'scripts/mlplus_history.py'
+      - 'scripts/mlplus_probability.py'
       - '.github/workflows/mlplus.yml'
   workflow_dispatch:
   schedule:
@@ -55,6 +56,7 @@ jobs:
             test "$pushed" = 1
           fi
       - run: python scripts/test_mlplus_history.py
+      - run: python scripts/test_mlplus_probability.py
       - run: python scripts/test_mlplus.py
       - run: python scripts/mlplus.py
       - run: |
