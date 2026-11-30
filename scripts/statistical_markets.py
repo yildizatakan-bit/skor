@@ -133,10 +133,10 @@ def main():
     pending=list(wanted.values())[:int(os.getenv("STAT_MARKET_BATCH","240"))]
     with ThreadPoolExecutor(max_workers=6) as pool:
         futures={pool.submit(fetch,m):m for m in pending}
-        for future in as_completed(futures):
-            match=futures[future]
+        for task in as_completed(futures):
+            match=futures[task]
             try:
-                cache["events"][match["id"]]=future.result()
+                cache["events"][match["id"]]=task.result()
                 cache["attempts"].pop(match["id"],None)
             except Exception as exc:
                 cache["attempts"][match["id"]]={"at":now.isoformat(),"error":str(exc)[:200]}
