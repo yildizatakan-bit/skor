@@ -29,7 +29,7 @@ def player_vector(side):
     def rate(player, value, basis, signed=False):
         denominator = player.get(basis)
         minimum = 270 if basis == "minutes" else 5
-        if not (finite_number(value) or signed and finite_number(-value)) or not finite_number(denominator) or denominator < minimum:
+        if not (finite_number(value) or signed and type(value) in (int,float) and math.isfinite(value)) or not finite_number(denominator) or denominator < minimum:
             return None
         return value*(90 if basis == "minutes" else 1)/denominator
     for field in PLAYER_FIELDS:
@@ -50,7 +50,7 @@ def player_vector(side):
         observed=[]
         for p in players:
             value=p.get("extraStats", {}).get(field)
-            if not (finite_number(value) or field=="goalDifference" and finite_number(-value)):
+            if not (finite_number(value) or field=="goalDifference" and type(value) in (int,float) and math.isfinite(value)):
                 observed.append(None)
             elif field.endswith("Pct"):
                 observed.append(value/100 if value>1 else value)
