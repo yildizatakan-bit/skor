@@ -1,5 +1,7 @@
 name: Verify prediction model improvements
 on:
+  push:
+    branches: [codex/versioned-model-improvements]
   pull_request:
     paths:
       - 'scripts/team_ml_v2.py'

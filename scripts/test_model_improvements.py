@@ -18,6 +18,14 @@ class ImprovementTests(unittest.TestCase):
         players=[dict(one,id=str(i)) for i in range(11)]
         self.assertIsNotNone(mlplus.features({"home":.5,"draw":.2,"away":.3},{"players":players},{"players":players}))
         self.assertIsNotNone(mlplus.features({"home":.5,"draw":.2,"away":.3},{},{},require_players=False))
+        saved_fields=mlplus.EXTRA_FIELDS
+        try:
+            mlplus.EXTRA_FIELDS=("goalDifference",)
+            signed=dict(one,extraStats={"goalDifference":-10})
+            offset=2*len(mlplus.PLAYER_FIELDS)
+            self.assertEqual(mlplus.player_vector({"players":[signed]})[offset:offset+2],[-1,1])
+        finally:
+            mlplus.EXTRA_FIELDS=saved_fields
         empty=ValidatedMLPlus([],[],[],split_fractions=(.6,.8))
         np.testing.assert_allclose(empty.predict_proba([[.5,.2,.3]]),[[.5,.2,.3]])
     def test_versioned_freeze_and_no_historical_backfill(self):

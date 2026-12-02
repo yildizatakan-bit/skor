@@ -26,10 +26,10 @@ def player_vector(side):
         known = [v for v in observed if v is not None and math.isfinite(v)]
         values.extend([sum(known)/len(known) if known else 0,
                        len(known)/max(1, len(players))])
-    def rate(player, value, basis):
+    def rate(player, value, basis, signed=False):
         denominator = player.get(basis)
         minimum = 270 if basis == "minutes" else 5
-        if not finite_number(value) or not finite_number(denominator) or denominator < minimum:
+        if not (finite_number(value) or signed and finite_number(-value)) or not finite_number(denominator) or denominator < minimum:
             return None
         return value*(90 if basis == "minutes" else 1)/denominator
     for field in PLAYER_FIELDS:
@@ -50,7 +50,7 @@ def player_vector(side):
         observed=[]
         for p in players:
             value=p.get("extraStats", {}).get(field)
-            if not finite_number(value):
+            if not (finite_number(value) or field=="goalDifference" and finite_number(-value)):
                 observed.append(None)
             elif field.endswith("Pct"):
                 observed.append(value/100 if value>1 else value)
@@ -60,7 +60,7 @@ def player_vector(side):
                 apps=p.get("appearances")
                 observed.append(value/max(1,apps) if finite_number(apps) else None)
             else:
-                observed.append(rate(p,value,"minutes"))
+                observed.append(rate(p,value,"minutes",signed=field=="goalDifference"))
         summarize(observed)
     # Separate per-appearance units provide a consistent fallback when season
     # minutes are absent; never mix these with per-90 values in the same column.
