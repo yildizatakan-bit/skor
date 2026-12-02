@@ -16,25 +16,88 @@ PLAYER_FIELDS = ("goals", "assists", "appearances", "minutes", "shots",
 
 EXTRA_FIELDS = ()
 
+def finite_number(value):
+    return type(value) in (int, float) and math.isfinite(value) and value >= 0
+
 def player_vector(side):
     players = [p for p in side.get("players", []) if p.get("selected", True)]
     values = []
+    def summarize(observed):
+        known = [v for v in observed if v is not None and math.isfinite(v)]
+        values.extend([sum(known)/len(known) if known else 0,
+                       len(known)/max(1, len(players))])
+    def rate(player, value, basis):
+        denominator = player.get(basis)
+        minimum = 270 if basis == "minutes" else 5
+        if not finite_number(value) or not finite_number(denominator) or denominator < minimum:
+            return None
+        return value*(90 if basis == "minutes" else 1)/denominator
     for field in PLAYER_FIELDS:
-        known = [p[field] for p in players if type(p.get(field)) in (int, float)
-                 and math.isfinite(p[field])]
-        values.extend([sum(known)/len(known) if known else 0,
-                       len(known)/max(1, len(players))])
+        observed = []
+        for p in players:
+            value = p.get(field)
+            if field == "age":
+                observed.append(value/40 if finite_number(value) else None)
+            elif field == "appearances":
+                observed.append(math.log1p(value)/5 if finite_number(value) else None)
+            elif field == "minutes":
+                apps = p.get("appearances")
+                observed.append(min(1, value/(90*apps)) if finite_number(value) and finite_number(apps) and apps > 0 else None)
+            else:
+                observed.append(rate(p, value, "minutes"))
+        summarize(observed)
     for field in EXTRA_FIELDS:
-        known = [p.get("extraStats", {}).get(field) for p in players]
-        known = [v for v in known if type(v) in (int, float) and math.isfinite(v)]
-        values.extend([sum(known)/len(known) if known else 0,
-                       len(known)/max(1, len(players))])
+        observed=[]
+        for p in players:
+            value=p.get("extraStats", {}).get(field)
+            if not finite_number(value):
+                observed.append(None)
+            elif field.endswith("Pct"):
+                observed.append(value/100 if value>1 else value)
+            elif "Rating" in field:
+                observed.append(value/10)
+            elif field in ("minutes", "appearances", "starts", "subIns", "subOuts", "dnp"):
+                apps=p.get("appearances")
+                observed.append(value/max(1,apps) if finite_number(apps) else None)
+            else:
+                observed.append(rate(p,value,"minutes"))
+        summarize(observed)
+    # Separate per-appearance units provide a consistent fallback when season
+    # minutes are absent; never mix these with per-90 values in the same column.
+    for field in ("goals", "assists", "shots", "shotsOnTarget", "interceptions", "tackles", "saves"):
+        summarize([rate(p,p.get(field),"appearances") for p in players])
     for status in ("injur", "suspend", "out", "doubtful", "questionable"):
-        values.append(sum(status in str(p.get("availability", "")).lower()
-                          for p in players))
-    values.append(sum(p.get("availability", "unknown") != "unknown"
-                      for p in players)/max(1, len(players)))
+        values.append(sum(status in str(p.get("availability", "")).lower() for p in players)/max(1,len(players)))
+    values.append(sum(p.get("availability", "unknown") != "unknown" for p in players)/max(1,len(players)))
+    def role(player):
+        name=str(player.get("position","")).lower()
+        if "goal" in name or name in ("g","gk"):return "keeper"
+        if "def" in name or name in ("d","df"):return "defense"
+        if "mid" in name or name in ("m","mf"):return "midfield"
+        if "for" in name or "strik" in name or name in ("f","fw"):return "attack"
+        return "unknown"
+    for group in ("keeper","defense","midfield","attack"):
+        group_players=[p for p in players if role(p)==group]
+        values.append(len(group_players)/max(1,len(players)))
+        for field in (("saves","goalsConceded") if group=="keeper" else
+                      ("tackles","interceptions") if group=="defense" else
+                      ("assists","shotAssists") if group=="midfield" else ("goals","shotsOnTarget")):
+            known=[rate(p,p.get(field,p.get("extraStats",{}).get(field)),"minutes") for p in group_players]
+            known=[v for v in known if v is not None]
+            values.extend([sum(known)/len(known) if known else 0,len(known)/max(1,len(group_players))])
+    roster=side.get("players",[])
+    absent=[p for p in roster if any(word in str(p.get("availability","")).lower() for word in ("injur","suspend","out"))]
+    absent_rates=[p["goals"]/p["appearances"] for p in absent if finite_number(p.get("goals")) and finite_number(p.get("appearances")) and p["appearances"]>=5]
+    values.extend([len(absent)/max(1,len(roster)),sum(absent_rates),
+                   len(absent_rates)/max(1,len(absent))])
+    values.extend([min(30,len(players))/30, float(side.get("selection")=="confirmed"),
+                   float(side.get("selection")=="minutes")])
     return values
+
+def usable_players(side):
+    selected=[p for p in side.get("players",[]) if p.get("selected",True)]
+    return len(selected)>=8 and sum(finite_number(p.get("goals")) and finite_number(p.get("appearances")) and p["appearances"]>=5 for p in selected)/len(selected)>=.7
+
 
 
 
@@ -49,14 +112,21 @@ def stamp(value):
         return math.inf
 
 
-def features(p, home, away):
-    if any(not isinstance(p.get(k), (float, int)) for k in LABELS):
+def features(p, home, away, require_players=True):
+    if not all(finite_number(p.get(k)) and p[k]<=1 for k in LABELS) or sum(p[k] for k in LABELS)<=0:
         return None
-    if any(not isinstance(x.get("knownSeasonGoals"), (int, float))
-           or x.get("goalCoverage", 0) < .7 for x in (home, away)):
+    if require_players and not all(usable_players(side) for side in (home,away)):
         return None
-    h, a = (x["knownSeasonGoals"] for x in (home, away))
-    return [p[k] for k in LABELS] + [(h-a)/(1+h+a), home["goalCoverage"]-away["goalCoverage"]] + player_vector(home) + player_vector(away)
+    rates=[]
+    coverage=[]
+    for side in (home,away):
+        players=[p for p in side.get("players",[]) if p.get("selected",True)]
+        known=[p["goals"]/p["appearances"] for p in players if finite_number(p.get("goals")) and finite_number(p.get("appearances")) and p["appearances"]>=5]
+        rates.append(sum(known)/len(known) if known else 0)
+        coverage.append(len(known)/max(1,len(players)))
+    h,a=rates
+    return [p[k] for k in LABELS]+[(h-a)/(1+h+a),coverage[0]-coverage[1]]+player_vector(home)+player_vector(away)
+
 
 
 def starting_ids(match):
@@ -181,22 +251,29 @@ def main():
             p = saved["p"]
         x = features(p, row["home"], row["away"])
         if x and outcomes.get(key) in LABELS:
-            rows.setdefault(key, (x, outcomes[key], cutoff))
-    if len(rows) < 60 or len({row[1] for row in rows.values()}) != 3:
-        raise RuntimeError(f"Insufficient MLPlus training rows: {len(rows)}")
-    x, y, kickoffs = zip(*rows.values())
-    model = ValidatedMLPlus(x, y, kickoffs)
+            previous_row = rows.get(key)
+            frozen = stamp(row["frozenAt"])
+            if previous_row is None or frozen > previous_row[3]:
+                rows[key] = (x, outcomes[key], cutoff, frozen)
+    if rows:
+        x, y, kickoffs, _ = zip(*rows.values())
+    else:
+        x, y, kickoffs = [], [], []
+    model = ValidatedMLPlus(x, y, kickoffs, split_fractions=(.6,.8))
+    model.report["cohort"] = "observed_player_rows_only"
+    model.report["version"] = "mlplus-v3-rates-cohort"
     path = Path("mlplus_predictions.json")
     previous = read(path) if path.exists() else {}
     predictions = previous.get("predictions", {})
     now = datetime.now(timezone.utc)
     local = ZoneInfo("Europe/Istanbul")
-    with sqlite3.connect("file:player-source/player_data.sqlite3?mode=ro", uri=True) as db:
-        minutes = {}
-        for league, team, player, played, observed in db.execute(
-                "SELECT league,team_id,player_id,minutes,fetched_at FROM players WHERE minutes > 0"):
-            if stamp(observed) <= now.timestamp():
-                minutes.setdefault(f"{league}:{team}", {})[str(player)] = played
+    minutes = {}
+    if Path("player-source/player_data.sqlite3").exists():
+        with sqlite3.connect("file:player-source/player_data.sqlite3?mode=ro", uri=True) as db:
+            for league, team, player, played, observed in db.execute(
+                    "SELECT league,team_id,player_id,minutes,fetched_at FROM players WHERE minutes > 0"):
+                if stamp(observed) <= now.timestamp():
+                    minutes.setdefault(f"{league}:{team}", {})[str(player)] = played
     saved_squads = {}
     for row in player_history:
         if stamp(row.get("playerFeedGeneratedAt")) <= stamp(row.get("frozenAt")) < stamp(row.get("kickoff")):
@@ -223,7 +300,7 @@ def main():
                 if saved[side].get("selection") == "confirmed" and sides[index]["selection"] != "confirmed":
                     sides[index] = saved[side]
         p = ml["predictions"].get(m["id"],{})
-        vector = features(p.get("p",p),*sides)
+        vector = features(p.get("p",p),*sides,require_players=False)
         captured = datetime.now(timezone.utc)
         if vector is None or captured.timestamp() >= cutoff:
             continue
@@ -238,6 +315,7 @@ def main():
         predictions[m["id"]] = {"p": probabilities, "kickoff":m["date"],
                                 "recordedAt":captured.isoformat(), "selection":selection,
                                 "probabilityMethod":model.report["status"],
+                                "version":"mlplus-v3-rates-cohort",
                                 "scorers":scorer_predictions(sides)}
     save_history(player_history)
     history = {r["id"]:r for r in previous.get("history",[])}
@@ -247,9 +325,12 @@ def main():
             continue
         score = [m[s].get("score") for s in ("home","away")]
         if all(type(v) is int for v in score):
-            history.setdefault(m["id"], {"id":m["id"],"p":p["p"],"settled":True,"score":score})
+            history.setdefault(m["id"], {"id":m["id"],"p":p["p"],"settled":True,"score":score,
+                                        "kickoff":p["kickoff"],"recordedAt":p["recordedAt"],
+                                        "version":p.get("version","legacy-unversioned"),
+                                        "probabilityMethod":p.get("probabilityMethod")})
             del predictions[m["id"]]
-    path.write_text(json.dumps({"trainingMatches":model.report["trainingMatches"],"availableTrainingMatches":len(rows),"extraPlayerFields":list(EXTRA_FIELDS),"inputFeatures":len(x[0]),"validation":model.report,"generatedAt":now.isoformat(),
+    path.write_text(json.dumps({"trainingMatches":model.report["trainingMatches"],"availableTrainingMatches":len(rows),"extraPlayerFields":list(EXTRA_FIELDS),"inputFeatures":len(x[0]) if len(x) else 5+2*len(player_vector({})),"validation":model.report,"generatedAt":now.isoformat(),
                                "predictions":predictions,"history":list(history.values())},
                               allow_nan=False,separators=(",",":"))+"\n")
 

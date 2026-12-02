@@ -59,6 +59,7 @@ jobs:
           fi
       - run: python scripts/test_mlplus_history.py
       - run: python scripts/test_mlplus_probability.py
+      - run: python scripts/test_model_improvements.py
       - run: python scripts/test_mlplus.py
       - run: python scripts/mlplus.py
       - run: |

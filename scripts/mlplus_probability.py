@@ -25,7 +25,7 @@ def loss(y, probabilities):
 class ValidatedMLPlus:
     classes_ = np.array(LABELS)
 
-    def __init__(self, x, y, kickoffs):
+    def __init__(self, x, y, kickoffs, split_fractions=(.8,.9)):
         x, y, dates = np.asarray(x, dtype=float), np.asarray(y), np.asarray(kickoffs)
         if not np.isfinite(x).all():
             raise ValueError("Non-finite MLPlus features")
@@ -33,8 +33,16 @@ class ValidatedMLPlus:
         x, y, dates = x[order], y[order], dates[order]
         # Split at distinct kickoff times: simultaneous games never straddle
         # training/calibration/test boundaries.
-        first = dates[min(len(dates)-1, int(.8*len(dates)))]
-        second = dates[min(len(dates)-1, int(.9*len(dates)))]
+        if len(x)==0:
+            self.scaler=StandardScaler()
+            self.mask=np.zeros(0,dtype=bool)
+            self.weight,self.temp,self.model=0.,1.,None
+            self.report={"availableMatches":0,"trainingMatches":0,"calibrationMatches":0,
+                         "testMatches":0,"method":"chronological_temperature_blend_v1",
+                         "status":"base_fallback_insufficient_validation"}
+            return
+        first = dates[min(len(dates)-1, int(split_fractions[0]*len(dates)))]
+        second = dates[min(len(dates)-1, int(split_fractions[1]*len(dates)))]
         train, calibrate, test = dates+4*3600 < first, (dates >= first) & (dates+4*3600 < second), dates >= second
         self.scaler = StandardScaler()
         self.mask = np.zeros(x.shape[1], dtype=bool)
@@ -43,6 +51,8 @@ class ValidatedMLPlus:
                        "calibrationMatches":int(calibrate.sum()), "testMatches":int(test.sum()),
                        "method":"chronological_temperature_blend_v1"}
         if train.sum() < 60 or calibrate.sum() < 20 or test.sum() < 20 or len(set(y[train])) < 3:
+            self.report["eligibleTrainingMatches"] = self.report["trainingMatches"]
+            self.report["trainingMatches"] = 0
             self.report["status"] = "base_fallback_insufficient_validation"
             return
         # Rarely observed columns cannot acquire unstable extrapolation weights.
