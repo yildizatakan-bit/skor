@@ -24,6 +24,8 @@ class ImprovementTests(unittest.TestCase):
             signed=dict(one,extraStats={"goalDifference":-10})
             offset=2*len(mlplus.PLAYER_FIELDS)
             self.assertEqual(mlplus.player_vector({"players":[signed]})[offset:offset+2],[-1,1])
+            missing=dict(one,extraStats={"goalDifference":None})
+            self.assertEqual(mlplus.player_vector({"players":[missing]})[offset:offset+2],[0,0])
         finally:
             mlplus.EXTRA_FIELDS=saved_fields
         empty=ValidatedMLPlus([],[],[],split_fractions=(.6,.8))
