@@ -1,0 +1,86 @@
+name: Verify prediction model improvements
+on:
+  pull_request:
+    paths:
+      - 'scripts/team_ml_v2.py'
+      - 'scripts/forecast_evaluation.py'
+      - 'scripts/mlplus.py'
+      - 'scripts/mlplus_probability.py'
+      - 'scripts/test_model_improvements.py'
+      - 'scripts/test_model_evaluation_ui.cjs'
+      - 'app.js'
+      - '.github/workflows/model-research*.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/
+            /app.js
+            /data.json
+            /ml_predictions.json
+            /mlplus_predictions.json
+            /mlplus_player_history/
+            /model_evaluation_ledger.json
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/ml-comparison-20261027
+          path: player-source
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /player_team_features.json
+            /player_signal_history.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install scikit-learn
+      - name: Check feature units, cohorts, time boundaries and frozen records
+        run: |
+          python scripts/test_model_improvements.py
+          python scripts/test_mlplus.py
+          python scripts/test_mlplus_probability.py
+          python scripts/test_mlplus_scorers.py
+          python scripts/test_scorer_publication.py
+          python scripts/test_mlplus_history.py
+          node --check app.js
+          node scripts/test_scorer_ui.cjs
+          node scripts/test_model_evaluation_ui.cjs
+      - name: Validate full training and prospective reporting without publishing
+        run: |
+          set -euo pipefail
+          before="$(sha256sum data.json ml_predictions.json)"
+          cp mlplus_predictions.json /tmp/mlplus-before.json
+          python scripts/team_ml_v2.py
+          python scripts/mlplus.py
+          python scripts/forecast_evaluation.py
+          test "$before" = "$(sha256sum data.json ml_predictions.json)"
+          python - <<'PY'
+          import json
+          old=json.load(open('/tmp/mlplus-before.json'))
+          new=json.load(open('mlplus_predictions.json'))
+          settled={row['id']:row for row in new.get('history',[])}
+          assert all(settled.get(row['id'])==row for row in old.get('history',[]))
+          team=json.load(open('team_ml_v2.json'))
+          assert team['validation']['testMatches']>=50
+          report=json.load(open('model_evaluation.json'))
+          assert 'player-poisson' in report['models'] and 'player-ml' in report['models']
+          assert new['validation']['cohort']=='observed_player_rows_only'
+          print('Protected inputs and settled history preserved')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prediction-model-review
+          path: |
+            team_ml_v2.json
+            model_evaluation.json
+            mlplus_predictions.json
