@@ -1,0 +1,75 @@
+name: Validate and compare prediction engines
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/team_ml_v2.py'
+      - 'scripts/forecast_evaluation.py'
+      - 'scripts/test_model_improvements.py'
+      - '.github/workflows/model-research.yml'
+  workflow_run:
+    workflows: ['Update MLPlus']
+    types: [completed]
+  schedule:
+    - cron: '23 * * * *'
+permissions:
+  contents: write
+concurrency:
+  group: versioned-model-research
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/
+            /data.json
+            /ml_predictions.json
+            /mlplus_predictions.json
+            /model_evaluation_ledger.json
+            /team_ml_v2.json
+            /model_evaluation.json
+            /app.js
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/ml-comparison-20261027
+          path: player-source
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /player_team_features.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install scikit-learn
+      - run: python scripts/test_model_improvements.py
+      - run: node scripts/test_model_evaluation_ui.cjs
+      - name: Train challenger and freeze versioned prospective forecasts
+        run: |
+          set -euo pipefail
+          before="$(sha256sum data.json ml_predictions.json mlplus_predictions.json)"
+          python scripts/team_ml_v2.py
+          python scripts/forecast_evaluation.py
+          test "$before" = "$(sha256sum data.json ml_predictions.json mlplus_predictions.json)"
+      - name: Publish only comparison and challenger outputs
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add team_ml_v2.json model_evaluation_ledger.json model_evaluation.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update versioned model comparison and team challenger"
+            pushed=0
+            for attempt in 1 2 3 4 5; do
+              git pull --rebase origin main
+              if git push origin HEAD:main; then pushed=1; break; fi
+              sleep "$((attempt * 2))"
+            done
+            test "$pushed" = 1
+          fi
