@@ -12,7 +12,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: scheduled-isolated-player-research
+  group: player-data-db-feature/ml-comparison-20261027
   cancel-in-progress: false
 jobs:
   research:
@@ -43,6 +43,8 @@ jobs:
         run: |
           set -euo pipefail
           git fetch origin main
+          git show origin/main:scripts/player_db_storage.py > scripts/player_db_storage.py
+          python scripts/player_db_storage.py restore
           git show origin/main:data.json > data.json
           git show origin/main:match_archive.sqlite3 > match_archive.sqlite3
           sha256sum match_archive.sqlite3 prediction_history.json > /tmp/research-input-sha256
@@ -103,7 +105,7 @@ jobs:
           test "$(git branch --show-current)" = 'feature/ml-comparison-20261027'
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -f player_data.sqlite3
+          python scripts/player_db_storage.py stage
           git add player_features.json player_coverage.json
           git add player_season_coverage.json player_team_features.json
           git add ml_predictions.json ml_prediction_history.json ml_metrics.json
