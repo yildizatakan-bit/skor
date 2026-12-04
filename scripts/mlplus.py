@@ -221,6 +221,8 @@ def scorer_predictions(sides):
 
 
 def main():
+    from player_db_storage import restore
+    restore(Path("player-source"))
     from mlplus_probability import ValidatedMLPlus
     global EXTRA_FIELDS
     data, ml = read("data.json"), read("ml_predictions.json")
