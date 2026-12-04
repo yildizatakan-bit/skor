@@ -73,6 +73,8 @@
       if(!e||(!e.live&&!e.done))continue;
       const m=locate(e);if(!m)continue;
       matched++;
+      if(e.live&&!e.done&&typeof isLiveMatch==='function'&&
+         !isLiveMatch({...m,live:true,done:false}))continue;
       // Never regress completed score to an earlier in-play snapshot.
       if(m.done&&!e.done)continue;
       const shownMinute = clockMinute(m.clock);
@@ -92,7 +94,7 @@
       changedModels.push(m);changed++;
     }
     if(changed){
-      state.fixtures=state.fixtures.filter(m=>!m.done||(typeof retainFinished==='function'&&retainFinished(m)))
+      state.fixtures=state.fixtures.filter(m=>typeof isFixtureVisible==='function'?isFixtureVisible(m):!m.done)
         .sort((a,b)=>Number(!!b.live)-Number(!!a.live)||Date.parse(a.date)-Date.parse(b.date));
     }
     return {changed,matched};

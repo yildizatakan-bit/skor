@@ -17,6 +17,8 @@ on:
       - 'scripts/test_model_improvements.py'
       - 'scripts/test_model_evaluation_ui.cjs'
       - 'app.js'
+      - 'live-refresh.js'
+      - 'scripts/test_live_expiry.cjs'
       - '.github/workflows/model-research*.yml'
 permissions:
   contents: read
@@ -33,6 +35,7 @@ jobs:
           sparse-checkout: |
             /scripts/
             /app.js
+            /live-refresh.js
             /data.json
             /ml_predictions.json
             /mlplus_predictions.json
@@ -66,6 +69,8 @@ jobs:
           python scripts/test_scorer_publication.py
           python scripts/test_mlplus_history.py
           node --check app.js
+          node --check live-refresh.js
+          node scripts/test_live_expiry.cjs
           node scripts/test_scorer_ui.cjs
           node scripts/test_model_evaluation_ui.cjs
       - name: Validate full training and prospective reporting without publishing

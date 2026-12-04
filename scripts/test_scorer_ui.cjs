@@ -3,7 +3,9 @@ const source=fs.readFileSync('app.js','utf8');
 const code=source.slice(source.indexOf('const scorerOpen ='),source.indexOf('function matchCard(m)'));
 const ctx={document:{addEventListener(){}},mlV45:{mode:'mlplus',plus:{}},
  esc:v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;')};
-vm.createContext(ctx);vm.runInContext(code,ctx);
+vm.createContext(ctx);
+vm.runInContext(source.slice(source.indexOf('function isLiveMatch('),source.indexOf('function parseEvent(')),ctx);
+vm.runInContext(code,ctx);
 const match={id:'match',date:'2026-12-01T12:00:00Z',home:{name:'Home'},away:{name:'Away'}};
 ctx.mlV45.plus.match={kickoff:match.date,selection:['minutes','confirmed'],scorers:{teams:{home:[
  {name:'<script>alert(1)</script>',goals:0,appearances:5,probability:0,selected:true,availability:'unknown'},
