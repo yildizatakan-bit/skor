@@ -40,6 +40,8 @@ def publish(data, feed, minutes, previous, instant, lineup_lookup=starting_ids):
     return {"generatedAt":instant.isoformat(), "predictions":predictions}
 
 def main():
+    from player_db_storage import restore
+    restore(Path("player-source"))
     root = Path("player-source")
     data = json.loads(Path("data.json").read_text())
     instant = datetime.now(timezone.utc)

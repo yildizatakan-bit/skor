@@ -4,6 +4,12 @@ on:
     branches: [codex/versioned-model-improvements]
   pull_request:
     paths:
+      - 'scripts/player_db_storage.py'
+      - 'scripts/test_player_db_storage.py'
+      - 'scripts/publish_mlplus_scorers.py'
+      - '.github/workflows/mlplus.yml'
+      - '.github/workflows/hourly-today-player-refresh.yml'
+      - '.github/workflows/experimental-research-scheduler.yml'
       - 'scripts/team_ml_v2.py'
       - 'scripts/forecast_evaluation.py'
       - 'scripts/mlplus.py'
@@ -39,6 +45,8 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
+            /player_data_archive/
+            /player_data.sqlite3
             /player_team_features.json
             /player_signal_history.json
       - uses: actions/setup-python@v5
@@ -50,6 +58,7 @@ jobs:
       - run: python -m pip install scikit-learn
       - name: Check feature units, cohorts, time boundaries and frozen records
         run: |
+          python scripts/test_player_db_storage.py
           python scripts/test_model_improvements.py
           python scripts/test_mlplus.py
           python scripts/test_mlplus_probability.py
@@ -64,6 +73,25 @@ jobs:
           set -euo pipefail
           before="$(sha256sum data.json ml_predictions.json)"
           cp mlplus_predictions.json /tmp/mlplus-before.json
+          python - <<'PYDB'
+          from contextlib import closing
+          from pathlib import Path
+          import sqlite3, sys
+          sys.path.insert(0, 'scripts')
+          from player_db_storage import restore, pack
+          root=Path('player-source')
+          path=restore(root)
+          def counts():
+              with closing(sqlite3.connect(path)) as db:
+                  return {t[0]:db.execute('SELECT count(*) FROM "'+t[0]+'"').fetchone()[0]
+                          for t in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+          old=counts()
+          pack(root)
+          restore(root)
+          assert counts()==old, 'Player database rows changed during archive round trip'
+          assert all(p.stat().st_size < 20*1024*1024 for p in (root/'player_data_archive').glob('*.gz'))
+          print('All player tables preserved:', old)
+          PYDB
           python scripts/team_ml_v2.py
           python scripts/mlplus.py
           python scripts/forecast_evaluation.py
