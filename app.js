@@ -150,12 +150,13 @@ function accuracyStats(filter, rows){let correct=0,total=0;for(const r of rows){
 const visibleModels=[['classic','Mevcut'],['ml','ML'],['mlplus','MLPlus']];
 function modelButtonStats(mode){
   const model=state.modelEvaluation?.models?.[mode];
-  return accuracyStats('result',model?.versions?.[model.currentVersion]?.history||[]);
+  const fallback=mode==='classic'?state.archive:mode==='ml'?mlV45.history:mlV45.plusHistory;
+  return accuracyStats('result',model?.allHistory||fallback||[]);
 }
 function modelButtons(compact=false){
   return visibleModels.map(([mode,name])=>{
     const stats=modelButtonStats(mode),rate=stats.rate===null?'—':'%'+(stats.rate*100).toLocaleString('tr-TR',{maximumFractionDigits:1});
-    const title=stats.total?stats.correct+'/'+stats.total+' doğru · güncel sürüm · maç sonucu':'Güncel sürüm için sonuçlanmış tahmin yok';
+    const title=stats.total?stats.correct+'/'+stats.total+' doğru · tüm geçmiş · maç sonucu':'Henüz sonuçlanmış tahmin yok';
     return `<button type="button" data-ml-mode="${mode}" aria-pressed="${mlV45.mode===mode}" title="${esc(title)}"><span>${name}</span>${compact?'':` <span class="model-rate">${rate}</span>`}</button>`;
   }).join('');
 }
