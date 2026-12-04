@@ -22,6 +22,7 @@ console.log('Scorer UI: escaping, zero/missing, lineup labels, model and kickoff
 
 const apply=source.split('\n').find(line=>line.startsWith('function mlV45Apply'));
 const detail=source.split('\n').find(line=>line.startsWith('function detail'));
+ctx.quickModelSwitch=()=>'';
 ctx.state={match:'match',fixtures:[match],history:[],market:'all'};
 ctx.fixture=m=>({...m,analysis:ctx.mlV45Apply(m,ctx.base)});
 ctx.esc=String;ctx.leagueName=()=>'';ctx.logo=()=>'';ctx.fmt=()=>'';ctx.triple=()=>'';ctx.explainModel=()=>'';ctx.countMarketSummary=()=>'';ctx.scorerList=()=>'<div>Scorer list</div>';

@@ -31,3 +31,15 @@
 .model-switch small{flex-basis:100%;color:#d2e0ef;font-size:12px;line-height:1.5}
 .player-stats{margin-top:12px}
 @media(max-width:520px){.accuracy-card{grid-template-columns:1fr}.accuracy-controls{grid-column:1}.accuracy-card>small{grid-column:1}}
+
+/* Compact model selection, with controls outside clickable match cards. */
+.model-switch.model-switch-stacked{display:flex;flex-direction:column;align-items:stretch;gap:8px}
+.model-switch-stacked button{width:100%;display:flex;justify-content:center;align-items:center;gap:10px;min-height:46px;font-size:16px}
+.model-rate{font-variant-numeric:tabular-nums;font-weight:850}
+.match-shell{margin-bottom:14px;min-width:0}
+.match-shell>.card.match{width:100%;margin-bottom:0}
+.quick-model-switch{display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin:7px 0 12px}
+.quick-model-switch button{min-height:36px;min-width:58px;padding:7px 12px;border:1px solid #42617d;border-radius:9px;background:#10283d;color:#e6f0fa;font-weight:750;cursor:pointer}
+.quick-model-switch button[aria-pressed="true"]{background:#087cf4;border-color:#63b2ff;color:#fff}
+.quick-model-switch button:focus-visible{outline:3px solid #ffd35c;outline-offset:2px}
+@media(max-width:480px){.quick-model-switch{justify-content:stretch}.quick-model-switch button{flex:1}.model-switch-stacked button{font-size:15px}}
