@@ -2,6 +2,7 @@
 
 Read-only production fixtures; writes separate cache and prospective forecasts.
 """
+from period_markets import parse_halves, predict_periods
 import json
 import math
 from pathlib import Path
@@ -46,7 +47,7 @@ def parse_boxscore(payload, match, observed):
         teams[str(row.get("team",{}).get("id"))]=values
     if not all(str(match[s]["id"]) in teams for s in ("home","away")):
         raise ValueError("Statistics team IDs mismatch")
-    return {"date":match["date"],"teams":teams,"observedAt":observed}
+    return {"date":match["date"],"teams":teams,"observedAt":observed,"halves":parse_halves(competition,match),"halfCheckedAt":observed}
 
 def fetch(match):
     url="https://site.api.espn.com/apis/site/v2/sports/soccer/"+quote(match["league"],safe="")+"/summary?event="+quote(match["id"].rsplit(":",1)[-1],safe="")
@@ -120,11 +121,13 @@ def main():
     future=sorted([e for e in events if not e.get("done") and not e.get("live") and now.timestamp()<timestamp(e.get("date"))<=now.timestamp()+7*86400],key=lambda x:timestamp(x["date"]))
     wanted={}
     for match in future:
+        if match["id"].startswith("bsd:"):continue
         for side in ("home","away"):
             ident=str(match[side]["id"])
             history=sorted([e for e in events if e.get("done") and timestamp(e.get("date"))<now.timestamp() and ident in [str(e[s]["id"]) for s in ("home","away")]],key=lambda e:timestamp(e["date"]),reverse=True)[:12]
             for item in history:
-                if item["id"] in cache["events"]:
+                stored=cache["events"].get(item["id"],{})
+                if stored and (stored.get("halves") or (stored.get("halfCheckedAt") and timestamp(stored.get("halfCheckedAt"))>now.timestamp()-86400)):
                     continue
                 last=cache["attempts"].get(item["id"],{})
                 if timestamp(last.get("at"))>now.timestamp()-86400 and last:
@@ -149,6 +152,9 @@ def main():
         if timestamp(match["date"])<=datetime.now(timezone.utc).timestamp():
             continue
         row=predict(match,events,cache["events"])
+        period_p,period_meta=predict_periods(match,events,cache["events"],data.get('analyses',{}).get(match['id'],{}))
+        row['p'].update(period_p)
+        row['periods']=period_meta
         if row["p"]:
             predictions[match["id"]]=row
             count+=1
