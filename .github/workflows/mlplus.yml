@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'scripts/mlplus.py'
+      - 'scripts/opponent_context.py'
+      - 'scripts/train_ml.py'
       - 'scripts/mlplus_history.py'
       - 'scripts/mlplus_probability.py'
       - '.github/workflows/mlplus.yml'
@@ -63,11 +65,13 @@ jobs:
       - run: python scripts/test_mlplus_probability.py
       - run: python scripts/test_model_improvements.py
       - run: python scripts/test_mlplus.py
+      - run: python scripts/test_opponent_context.py
+      - run: python scripts/train_ml.py
       - run: python scripts/mlplus.py
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add mlplus_predictions.json mlplus_player_history/
+          git add ml_predictions.json mlplus_predictions.json mlplus_player_history/
           if ! git diff --cached --quiet; then
             git commit -m "Update MLPlus forecasts"
             pushed=0

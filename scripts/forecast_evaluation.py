@@ -1,4 +1,5 @@
 """Prospective versioned evaluation. Existing archives are read-only."""
+from opponent_context import ML_VERSION, MLPLUS_VERSION
 import json
 import math
 import re
@@ -6,8 +7,8 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 LABELS=("home","draw","away")
-VERSIONS={"classic":"poisson-v5-elo","ml":"ml-v1","player-poisson":"player-poisson-v1",
-          "player-ml":"player-ml-v1","mlplus":"mlplus-v3-rates-cohort","team-v2":"team-ml-v2"}
+VERSIONS={"classic":"poisson-v5-elo","ml":ML_VERSION,"player-poisson":"player-poisson-v1",
+          "player-ml":"player-ml-v2-opponent-base","mlplus":MLPLUS_VERSION,"team-v2":"team-ml-v2"}
 
 def stamp(value):
     try:return datetime.fromisoformat(value.replace("Z","+00:00")).timestamp()
@@ -138,12 +139,12 @@ def main():
         base=frozen.get("p",analysis.get("p",{}))
         record(ledger,"classic",VERSIONS["classic"],m,base,now)
         mlp=ml.get("predictions",{}).get(m["id"],{})
-        record(ledger,"ml",VERSIONS["ml"],m,mlp,now)
+        record(ledger,"ml",ml.get("predictionMetadata",{}).get(m["id"],{}).get("version","ml-v1"),m,mlp,now)
         pp=player_poisson(m,analysis,feed)
         if pp:
             record(ledger,"player-poisson",VERSIONS["player-poisson"],m,pp,now)
             q=probabilities(mlp)
-            if q:record(ledger,"player-ml",VERSIONS["player-ml"],m,{k:.55*q[k]+.45*pp[k] for k in LABELS},now)
+            if q:record(ledger,"player-ml",VERSIONS["player-ml"] if ml.get("predictionMetadata",{}).get(m["id"],{}).get("version")==ML_VERSION else "player-ml-v1",m,{k:.55*q[k]+.45*pp[k] for k in LABELS},now)
         row=plus.get("predictions",{}).get(m["id"],{})
         if row.get("kickoff")==m["date"] and row.get("version")==VERSIONS["mlplus"]:
             record(ledger,"mlplus",row["version"],m,row.get("p"),now,row.get("probabilityMethod"))

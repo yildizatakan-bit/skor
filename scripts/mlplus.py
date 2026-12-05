@@ -1,4 +1,5 @@
 """Train MLPlus and publish a separate prospective prediction ledger."""
+from opponent_context import context_features, identity, FEATURE_NAMES, MLPLUS_VERSION
 import json
 import math
 import sqlite3
@@ -228,6 +229,8 @@ def main():
     data, ml = read("data.json"), read("ml_predictions.json")
     ledger = read("player-source/player_signal_history.json")
     feed = read("player-source/player_team_features.json")
+    contexts=context_features(data["events"])
+    events_by_id={m["id"]:m for m in data["events"]}
     player_history = load_history()
     ledger["snapshots"] = player_history + ledger["snapshots"]
     # Stable schema includes every provider numeric field observed in saved
@@ -251,7 +254,10 @@ def main():
         saved = models.get(key, {})
         if not p and stamp(saved.get("sourceRecordedAt")) <= stamp(saved.get("frozenAt")) < cutoff:
             p = saved["p"]
+        event=events_by_id.get(key)
+        context=contexts.get(identity(event)) if event and stamp(event['date'])==cutoff else None
         x = features(p, row["home"], row["away"])
+        x=x+context if x is not None and context is not None else None
         if x and outcomes.get(key) in LABELS:
             previous_row = rows.get(key)
             frozen = stamp(row["frozenAt"])
@@ -263,7 +269,8 @@ def main():
         x, y, kickoffs = [], [], []
     model = ValidatedMLPlus(x, y, kickoffs, split_fractions=(.6,.8))
     model.report["cohort"] = "observed_player_rows_only"
-    model.report["version"] = "mlplus-v3-rates-cohort"
+    model.report["version"] = MLPLUS_VERSION
+    model.report["contextFeatures"] = list(FEATURE_NAMES)
     path = Path("mlplus_predictions.json")
     previous = read(path) if path.exists() else {}
     predictions = previous.get("predictions", {})
@@ -303,6 +310,8 @@ def main():
                     sides[index] = saved[side]
         p = ml["predictions"].get(m["id"],{})
         vector = features(p.get("p",p),*sides,require_players=False)
+        context=contexts.get(identity(m))
+        vector=vector+context if vector is not None and context is not None else None
         captured = datetime.now(timezone.utc)
         if vector is None or captured.timestamp() >= cutoff:
             continue
@@ -317,7 +326,7 @@ def main():
         predictions[m["id"]] = {"p": probabilities, "kickoff":m["date"],
                                 "recordedAt":captured.isoformat(), "selection":selection,
                                 "probabilityMethod":model.report["status"],
-                                "version":"mlplus-v3-rates-cohort",
+                                "version":MLPLUS_VERSION,
                                 "scorers":scorer_predictions(sides)}
     save_history(player_history)
     history = {r["id"]:r for r in previous.get("history",[])}
@@ -332,7 +341,7 @@ def main():
                                         "version":p.get("version","legacy-unversioned"),
                                         "probabilityMethod":p.get("probabilityMethod")})
             del predictions[m["id"]]
-    path.write_text(json.dumps({"trainingMatches":model.report["trainingMatches"],"availableTrainingMatches":len(rows),"extraPlayerFields":list(EXTRA_FIELDS),"inputFeatures":len(x[0]) if len(x) else 5+2*len(player_vector({})),"validation":model.report,"generatedAt":now.isoformat(),
+    path.write_text(json.dumps({"trainingMatches":model.report["trainingMatches"],"availableTrainingMatches":len(rows),"extraPlayerFields":list(EXTRA_FIELDS),"inputFeatures":len(x[0]) if len(x) else 5+2*len(player_vector({}))+len(FEATURE_NAMES),"validation":model.report,"generatedAt":now.isoformat(),
                                "predictions":predictions,"history":list(history.values())},
                               allow_nan=False,separators=(",",":"))+"\n")
 

@@ -11,6 +11,9 @@ on:
       - '.github/workflows/hourly-today-player-refresh.yml'
       - '.github/workflows/experimental-research-scheduler.yml'
       - 'scripts/team_ml_v2.py'
+      - 'scripts/opponent_context.py'
+      - 'scripts/train_ml.py'
+      - 'scripts/test_opponent_context.py'
       - 'scripts/forecast_evaluation.py'
       - 'scripts/mlplus.py'
       - 'scripts/mlplus_probability.py'
@@ -64,6 +67,7 @@ jobs:
           python scripts/test_player_db_storage.py
           python scripts/test_model_improvements.py
           python scripts/test_mlplus.py
+          python scripts/test_opponent_context.py
           python scripts/test_mlplus_probability.py
           python scripts/test_mlplus_scorers.py
           python scripts/test_scorer_publication.py
@@ -76,7 +80,8 @@ jobs:
       - name: Validate full training and prospective reporting without publishing
         run: |
           set -euo pipefail
-          before="$(sha256sum data.json ml_predictions.json)"
+          before="$(sha256sum data.json)"
+          cp ml_predictions.json /tmp/ml-before.json
           cp mlplus_predictions.json /tmp/mlplus-before.json
           python - <<'PYDB'
           from contextlib import closing
@@ -98,11 +103,18 @@ jobs:
           print('All player tables preserved:', old)
           PYDB
           python scripts/team_ml_v2.py
+          python scripts/train_ml.py
           python scripts/mlplus.py
           python scripts/forecast_evaluation.py
-          test "$before" = "$(sha256sum data.json ml_predictions.json)"
+          test "$before" = "$(sha256sum data.json)"
           python - <<'PY'
           import json
+          old_ml=json.load(open('/tmp/ml-before.json'))
+          new_ml=json.load(open('ml_predictions.json'))
+          frozen_ml={row['id']:row for row in new_ml['history'] if row.get('settled')}
+          assert all(frozen_ml.get(row['id'])==row for row in old_ml['history'] if row.get('settled'))
+          assert len(new_ml['contextFeatures'])==27
+          assert new_ml['version']=='ml-v2-opponent-context'
           old=json.load(open('/tmp/mlplus-before.json'))
           new=json.load(open('mlplus_predictions.json'))
           settled={row['id']:row for row in new.get('history',[])}
@@ -112,6 +124,8 @@ jobs:
           report=json.load(open('model_evaluation.json'))
           assert 'player-poisson' in report['models'] and 'player-ml' in report['models']
           assert new['validation']['cohort']=='observed_player_rows_only'
+          assert len(new['validation']['contextFeatures'])==27
+          assert new['validation']['version']=='mlplus-v4-opponent-context'
           print('Protected inputs and settled history preserved')
           PY
       - uses: actions/upload-artifact@v4

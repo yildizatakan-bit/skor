@@ -2,12 +2,15 @@
 """Train an isolated 1X2 model from the published JSON snapshot.
 
 Reads data.json and writes only ml_predictions.json. It never opens or writes
-match_archive.sqlite3, data.json, or frozen prediction history.
+match_archive.sqlite3 or data.json. Settled forecasts are immutable; pending
+forecast revisions are retained in its own output ledger.
 """
 import datetime as dt
 import json
 import math
 from pathlib import Path
+
+from opponent_context import context_features, identity, stamp, ML_VERSION, FEATURE_NAMES
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,9 +24,13 @@ def features(match, history):
     if not home or not away:
         return None
 
+    cutoff = stamp(match.get("date"))-4*3600
+
     def recent(name):
         rows = []
         for past in reversed(history):
+            if not past.get("done") or stamp(past.get("date")) >= cutoff:
+                continue
             home_side = side_name(past, "home") == name
             away_side = side_name(past, "away") == name
             if not home_side and not away_side:
@@ -61,18 +68,37 @@ def probabilities(weights, x):
 
 
 def fit(rows, epochs=180, rate=0.12, regularization=0.012):
-    weights = [[0.0] * 8 for _ in range(3)]
+    dimensions=len(rows[0][0])
+    if any(len(x)!=dimensions for x,_ in rows):raise ValueError("Inconsistent ML features")
+    # Vectorized version of the same regularized softmax gradient, so the
+    # additional opponent features do not make hourly training prohibitively slow.
+    try:
+        import numpy as np
+    except ImportError:
+        np = None
+    if np is not None:
+        x=np.asarray([x for x,_ in rows],dtype=float)
+        y=np.eye(3)[[label for _,label in rows]]
+        weights=np.zeros((3,dimensions))
+        for _ in range(epochs):
+            logits=x@weights.T
+            logits-=logits.max(axis=1,keepdims=True)
+            p=np.exp(logits);p/=p.sum(axis=1,keepdims=True)
+            gradient=(p-y).T@x/len(rows)+regularization*weights
+            weights-=rate*gradient
+        return weights.tolist()
+    weights = [[0.0] * dimensions for _ in range(3)]
     for _ in range(epochs):
-        gradient = [[0.0] * 8 for _ in range(3)]
+        gradient = [[0.0] * dimensions for _ in range(3)]
         for x, label in rows:
             p = probabilities(weights, x)
             for k in range(3):
                 error = p[k] - int(k == label)
-                for j in range(8):
+                for j in range(dimensions):
                     gradient[k][j] += error * x[j]
         count = len(rows)
         for k in range(3):
-            for j in range(8):
+            for j in range(dimensions):
                 weights[k][j] -= rate * (gradient[k][j] / count + regularization * weights[k][j])
     return weights
 
@@ -86,15 +112,20 @@ def main():
                      if m.get("date") and m.get("home") and m.get("away")),
                     key=lambda m: (m.get("date", ""), m.get("id", "")))
 
-    history, rows = [], []
+    now = dt.datetime.now(dt.timezone.utc)
+    contexts=context_features(events)
+    history, rows, dates = [], [], []
     for match in events:
         x = features(match, history)
+        context=contexts.get(identity(match))
+        x=x+context if x is not None and context is not None else None
         hs = (match.get("home") or {}).get("score")
         aws = (match.get("away") or {}).get("score")
-        if match.get("done") and isinstance(hs, int) and isinstance(aws, int):
+        if match.get("done") and stamp(match.get("date"))+4*3600<now.timestamp() and isinstance(hs, int) and isinstance(aws, int):
             if x is not None:
                 rows.append((x, 0 if hs > aws else 1 if hs == aws else 2))
-            history.append(match)
+                dates.append(stamp(match["date"]))
+            if not str(match.get("id","")).startswith("bsd:"):history.append(match)
 
     now = dt.datetime.now(dt.timezone.utc)
     target = ROOT / "ml_predictions.json"
@@ -109,14 +140,15 @@ def main():
         row = history_by_id.get(str(match.get("id", "")))
         hs = (match.get("home") or {}).get("score")
         aws = (match.get("away") or {}).get("score")
-        if row and match.get("done") and isinstance(hs, int) and isinstance(aws, int):
+        if row and not row.get("settled") and match.get("done") and isinstance(hs, int) and isinstance(aws, int):
             row["settled"] = True
             row["score"] = [hs, aws]
             row["outcome"] = 0 if hs > aws else 1 if hs == aws else 2
 
     output = {
-        "model": "multinomial-logistic-v1-experimental",
-        "method": "chronological 80/20 holdout; only earlier match results used as features",
+        "model": ML_VERSION, "version":ML_VERSION,
+        "contextFeatures":list(FEATURE_NAMES), "predictionMetadata":{},
+        "method": "chronological 80/20 distinct-kickoff holdout with four-hour result embargo",
         "trainingMatches": 0, "validationMatches": 0, "metrics": None,
         "predictions": {}, "history": history_rows, "performance": None,
         "generatedAt": now.isoformat(),
@@ -125,7 +157,9 @@ def main():
 
     if len(rows) >= 100:
         split = int(len(rows) * 0.8)
-        train_rows, holdout = rows[:split], rows[split:]
+        boundary=dates[split]
+        train_rows=[r for r,t in zip(rows,dates) if t+4*3600<boundary]
+        holdout=[r for r,t in zip(rows,dates) if t>=boundary]
         weights = fit(train_rows)
         correct, log_loss, brier = 0, 0.0, 0.0
         for x, actual in holdout:
@@ -134,7 +168,7 @@ def main():
             log_loss -= math.log(max(1e-12, p[actual]))
             brier += sum((p[k] - int(k == actual)) ** 2 for k in range(3))
         n = len(holdout)
-        output.update(trainingMatches=split, validationMatches=n, metrics={
+        output.update(trainingMatches=len(train_rows), validationMatches=n, metrics={
             "accuracy": round(correct / n, 4),
             "logLoss": round(log_loss / n, 4),
             "brier": round(brier / n, 4),
@@ -144,8 +178,10 @@ def main():
         history = []
         for match in events:
             x = features(match, history)
+            context=contexts.get(identity(match))
+            x=x+context if x is not None and context is not None else None
             if match.get("done"):
-                history.append(match)
+                if not str(match.get("id","")).startswith("bsd:"):history.append(match)
                 continue
             try:
                 kickoff = dt.datetime.fromisoformat(match["date"].replace("Z", "+00:00"))
@@ -157,8 +193,12 @@ def main():
             match_id = str(match["id"])
             record = history_by_id.get(match_id)
             frozen = record.get("p") if record else None
-            prediction = frozen or {"home": round(p[0], 6), "draw": round(p[1], 6), "away": round(p[2], 6)}
+            prediction = {"home": round(p[0], 6), "draw": round(p[1], 6), "away": round(p[2], 6)}
+            if record and record.get('settled'):continue
+            if record and frozen and (record.get('version')!=ML_VERSION or frozen!=prediction):
+                record.setdefault('revisions',[]).append({'p':dict(frozen),'version':record.get('version','legacy-unversioned'),'recordedAt':record.get('recordedAt')})
             output["predictions"][match_id] = prediction
+            output['predictionMetadata'][match_id]={'version':ML_VERSION,'recordedAt':now.isoformat(),'kickoff':match['date']}
             if record is None:
                 record = {"id": match_id, "date": match.get("date"),
                           "league": match.get("league"),
@@ -166,6 +206,7 @@ def main():
                           "p": prediction, "settled": False}
                 history_rows.append(record)
                 history_by_id[match_id] = record
+            record.update(p=prediction, version=ML_VERSION, recordedAt=now.isoformat(), kickoff=match["date"])
 
     settled = [row for row in history_rows if row.get("settled") and
                isinstance(row.get("outcome"), int) and isinstance(row.get("p"), dict)]
