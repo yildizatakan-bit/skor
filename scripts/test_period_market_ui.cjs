@@ -8,3 +8,12 @@ assert(ctx.markets.some(([name,rows])=>name==='Ev Sahibi Gol Sayısı'&&rows.som
 assert(ctx.periodMarketSummary({countMarkets:{periods:{homeSamples:10,awaySamples:9,firstHomeMean:.7}}}).includes('10 / 9'));
 assert(ctx.periodMarketSummary({countMarkets:{periods:{homeSamples:3,awaySamples:9}}}).includes('en az 8'));
 console.log('PASS: half outcomes, team exact goals, verified coverage and missing-half explanation');
+
+ctx.marketRow=(m,g,n,k,p)=>k+':'+p;
+let panel=ctx.halfMarketPanel({}, {p:{first_home:.3,second_away:.4}});
+assert(panel.includes('first_home:0.3'));assert(panel.includes('second_away:0.4'));
+panel=ctx.halfMarketPanel({}, {p:{},countMarkets:{periods:{homeSamples:3,awaySamples:9}}});
+assert(panel.includes('3 / 9'));assert(panel.includes('Henüz hesaplanamadı'));
+assert(ctx.halfMarketPanel({}, {p:{}}).includes('henüz bulunmuyor'));
+assert(source.indexOf('${halfMarketPanel(m,a)}')<source.indexOf('${!a.ready?'));
+console.log('PASS: prominent half panel with probabilities and explicit missing-data coverage');
