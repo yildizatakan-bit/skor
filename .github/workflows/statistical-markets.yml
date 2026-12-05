@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'scripts/statistical_markets.py'
+      - 'scripts/period_markets.py'
       - '.github/workflows/statistical-markets.yml'
   schedule:
     - cron: '47 * * * *'
@@ -25,9 +26,10 @@ jobs:
         with:
           python-version: '3.12'
       - run: python scripts/test_statistical_markets.py
+      - run: python scripts/test_period_markets.py
       - name: Collect final historical counts and publish prospective markets
         env:
-          STAT_MARKET_BATCH: '60'
+          STAT_MARKET_BATCH: '480'
         run: python scripts/statistical_markets.py
       - name: Commit only separate statistics and count forecasts
         run: |

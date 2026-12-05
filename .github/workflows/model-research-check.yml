@@ -13,6 +13,9 @@ on:
       - 'scripts/team_ml_v2.py'
       - 'scripts/opponent_context.py'
       - 'scripts/train_ml.py'
+      - 'scripts/statistical_markets.py'
+      - 'scripts/period_markets.py'
+      - 'scripts/test_period_markets.py'
       - 'scripts/test_opponent_context.py'
       - 'scripts/forecast_evaluation.py'
       - 'scripts/mlplus.py'
@@ -68,6 +71,8 @@ jobs:
           python scripts/test_model_improvements.py
           python scripts/test_mlplus.py
           python scripts/test_opponent_context.py
+          python scripts/test_period_markets.py
+          python scripts/test_statistical_markets.py
           python scripts/test_mlplus_probability.py
           python scripts/test_mlplus_scorers.py
           python scripts/test_scorer_publication.py
@@ -75,6 +80,7 @@ jobs:
           node --check app.js
           node --check live-refresh.js
           node scripts/test_live_expiry.cjs
+          node scripts/test_period_market_ui.cjs
           node scripts/test_scorer_ui.cjs
           node scripts/test_model_evaluation_ui.cjs
       - name: Validate full training and prospective reporting without publishing
